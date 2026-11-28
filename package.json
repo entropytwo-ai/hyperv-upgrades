@@ -1,0 +1,28 @@
+{
+  "name": "hyperv-upgrade-guide",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Customizable static web guide for a two-node Hyper-V cluster rolling upgrade (Windows Server 2016 to 2019) with StarWind VSAN and Veeam.",
+  "scripts": {
+    "dev": "next dev",
+    "build": "next build",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "next": "16.4.5",
+    "react": "19.2.8",
+    "react-dom": "19.2.8"
+  },
+  "devDependencies": {
+    "@types/node": "22.10.2",
+    "@types/react": "19.2.7",
+    "@types/react-dom": "19.2.3",
+    "autoprefixer": "10.4.20",
+    "postcss": "8.4.49",
+    "tailwindcss": "3.4.17",
+    "typescript": "5.6.3"
+  },
+  "engines": {
+    "node": ">=20.9.0"
+  }
+}
