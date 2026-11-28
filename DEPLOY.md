@@ -29,7 +29,47 @@ and publish `out/` at that sub-path. Without `NEXT_BASE_PATH` the site expects t
 
 Copy the **contents** of `out/` to a dedicated directory, for example `/var/www/hyperv-guide/` (Linux) or `C:\inetpub\hyperv-guide\` (Windows). Do not overwrite an existing site's document root.
 
-### nginx (new server block or include; adjust port/name)
+### nginx (sub-path on an existing site, recommended)
+
+Serving under a sub-path of the site that already owns port 80/443 avoids a
+second port and a second proxy entry. Build with the matching base path first:
+
+```bash
+NEXT_BASE_PATH=/hyperv-guide npm run build
+```
+
+Copy the **contents** of `out/` to `/var/www/hyperv-guide/`, then add these
+locations to the existing server block (do not replace the block):
+
+```nginx
+# /hyperv-guide -> /hyperv-guide/
+location = /hyperv-guide {
+    return 301 /hyperv-guide/;
+}
+
+# Hashed build assets are immutable.
+location /hyperv-guide/_next/static/ {
+    root /var/www;
+    try_files $uri =404;
+    expires 1y;
+    add_header Cache-Control "public, immutable";
+}
+
+location /hyperv-guide/ {
+    root /var/www;
+    try_files $uri $uri/ $uri/index.html =404;
+}
+```
+
+`root /var/www` maps `/hyperv-guide/x` to `/var/www/hyperv-guide/x`. Because the
+build already prefixes its asset URLs, no `alias` or rewrite is needed.
+
+Then `sudo nginx -t` and reload nginx.
+
+### nginx (dedicated port, not recommended)
+
+A separate server block on its own port also works, but every new site then
+needs its own entry in any front-end proxy (Caddy, etc.):
 
 ```nginx
 server {
@@ -43,7 +83,8 @@ server {
 }
 ```
 
-Then `sudo nginx -t` and reload nginx.
+Build **without** `NEXT_BASE_PATH` for this layout, since the site is served at
+the root of its own port.
 
 ### Apache
 
@@ -62,3 +103,11 @@ python3 -m http.server 8080 --directory out
 ## Verify
 
 Open the URL, enter test hostnames, and confirm commands update, copy works, and settings survive a reload. Settings live only in each browser's `localStorage`.
+
+For a sub-path deployment, also confirm the assets resolve under the prefix:
+
+```bash
+curl -s -o /dev/null -w '%{http_code}\n' http://entropytwo-web/hyperv-guide/
+curl -s http://entropytwo-web/hyperv-guide/ | grep -o '<title>[^<]*</title>'
+# every /hyperv-guide/_next/static/... path referenced should return 200
+```
