@@ -24,8 +24,6 @@ function Content() {
 
   return (
     <div>
-
-{/* ════ PHASE 0 ════ */}
 <Phase id="phase-0" num="0" title="Pre-flight Inspection & Backups">
   <p className="text-muted-foreground mb-6 leading-relaxed">
     Run all inspection commands from <strong>both</strong> nodes before beginning. Resolve every issue first.
@@ -60,10 +58,34 @@ function Content() {
       Wait for all storage jobs to finish before proceeding.</p>
   </Cmd>
 
+  <Cmd badge="readonly" title="Snapshots Cache size"
+    cmd={`$cache  = 'C:\\ProgramData\\Microsoft\\Windows\\Hyper-V\\Snapshots Cache'\n$cutoff = [datetime]'2026-09-30'\n\nif (Test-Path $cache) {\n    $f   = @(Get-ChildItem $cache -Recurse -File -Force -ErrorAction SilentlyContinue)\n    $old = @($f | Where-Object { $_.LastWriteTime -lt $cutoff })\n    [pscustomobject]@{\n        Node        = $env:COMPUTERNAME\n        Files       = $f.Count\n        SizeGB      = [math]::Round((($f | Measure-Object Length -Sum).Sum / 1GB), 2)\n        OlderFiles  = $old.Count\n        OlderSizeGB = [math]::Round((($old | Measure-Object Length -Sum).Sum / 1GB), 2)\n        Cutoff      = $cutoff.ToString('yyyy-MM-dd')\n    }\n} else {\n    [pscustomobject]@{\n        Node = $env:COMPUTERNAME; Files = 0; SizeGB = 0\n        OlderFiles = 0; OlderSizeGB = 0; Cutoff = $cutoff.ToString('yyyy-MM-dd')\n    }\n}`}>
+    <p>Measure the cache on <strong>both</strong> <code>{s.node1}</code> and <code>{s.node2}</code>.
+      This folder accumulates orphaned checkpoint and Resilient Change Tracking (RCT) data and can grow to many
+      gigabytes. The <code>OlderSizeGB</code> column is what the next step reclaims — everything last written
+      before <strong>2026-09-30</strong>.</p>
+  </Cmd>
+
+  <Cmd badge="readonly" title="Pre-check before clearing the cache" valid={vc}
+    cmd={`# Guard 1 — no checkpoints may exist anywhere\n$snaps = @(Get-VMSnapshot -VMName * -ErrorAction SilentlyContinue)\n"Checkpoints: $($snaps.Count)"\n\n# Guard 2 — no storage jobs still running\n$jobs = @(Get-StorageJob -ErrorAction SilentlyContinue)\n"Storage jobs: $($jobs.Count)"\n\n# Guard 3 — no VM disk may live inside the cache folder\n$cache = 'C:\\ProgramData\\Microsoft\\Windows\\Hyper-V\\Snapshots Cache'\n$refs  = @(Get-VM | Get-VMHardDiskDrive |\n    Where-Object { $_.Path -like "$cache*" } |\n    Select-Object -ExpandProperty Path)\n"VM disks in cache: $($refs.Count)"\n$refs`}>
+    <p>All three counts must be <strong>0</strong> before running the clear step. If any is non-zero, stop:
+      merge or remove the checkpoints through Hyper-V Manager or Veeam, wait for storage jobs to finish, and
+      investigate any VM disk that points into the cache folder.</p>
+  </Cmd>
+
+  <Cmd badge="action" title="Clear Snapshots Cache older than 2026-09-30" valid={vc}
+    cmd={`Get-ChildItem -Path "C:\\ProgramData\\Microsoft\\Windows\\Hyper-V\\Snapshots Cache\\*" | Where-Object { $_.LastWriteTime -lt (Get-Date "2026-09-30") } | Remove-Item -Recurse -Force`}
+    note="Run once on SKY-H1 and once on SKY-H2. Only entries last written before 2026-09-30 are removed; newer entries and the folder itself are left in place. Re-run the size check afterwards to confirm OlderSizeGB dropped.">
+    <p>Clears cache entries last written before <strong>2026-09-30</strong> on each node. Run on
+      {' '}<code>{s.node1}</code>, then on <code>{s.node2}</code>.</p>
+  </Cmd>
+
   <InfoBox type="danger">
-    <strong>Do NOT manually delete files from <code>C:\ProgramData\Microsoft\Windows\Hyper-V</code>.</strong>
-    {' '}Hyper-V checkpoints use AVHDX differencing disks; deleting the wrong file can corrupt a VM’s virtual disk chain.
-    Use supported Hyper-V or Veeam operations only.
+    <strong>Do NOT manually delete VM disk files from <code>C:\ProgramData\Microsoft\Windows\Hyper-V</code>.</strong>
+    {' '}Hyper-V checkpoints use AVHDX differencing disks; deleting a <code>.vhdx</code>, <code>.avhdx</code> or
+    <code>.vmcx</code> can corrupt a VM's virtual disk chain. Use supported Hyper-V or Veeam operations only.
+    {' '}The <code>Snapshots Cache</code> subfolder is the one exception, and only through the guarded step above —
+    never by hand.
     {' '}<a href="https://learn.microsoft.com/en-us/windows-server/virtualization/hyper-v/checkpoints" target="_blank" rel="noopener">[MS Learn: Checkpoints]</a>
   </InfoBox>
 
@@ -114,13 +136,13 @@ function Content() {
   </InfoBox>
 
   <Cmd badge="readonly" title="Verify StarWind & Veeam version compatibility"
-    cmd={`# StarWind version — compare with StarWind’s Server 2019 support matrix\nGet-ItemProperty 'HKLM:\SOFTWARE\StarWind Software\StarWind' -ErrorAction SilentlyContinue |\n    Select-Object Version, Build\n\n# Check if the installed StarWind build is the same on both nodes\n# Both nodes MUST run the same StarWind version and build`}>
+    cmd={`# StarWind version — compare with StarWind's Server 2019 support matrix\nGet-ItemProperty 'HKLM:\SOFTWARE\StarWind Software\StarWind' -ErrorAction SilentlyContinue |\n    Select-Object Version, Build\n\n# Check if the installed StarWind build is the same on both nodes\n# Both nodes MUST run the same StarWind version and build`}>
     <p>All HA nodes must run the <strong>same</strong> StarWind version.
       Verify the installed build supports Windows Server 2019 before proceeding.
       {' '}<a href="https://www.starwindsoftware.com/certifications" target="_blank" rel="noopener">[StarWind certifications]</a></p>
   </Cmd>
 
-  <Gate id="p0" label="All pre-flight checks passed. Backups verified restorable. Surviving node has capacity. StarWind and Veeam versions confirmed compatible."
+  <Gate id="p0" label="All pre-flight checks passed. Backups verified restorable. Surviving node has capacity. StarWind and Veeam versions confirmed compatible. Snapshots Cache measured on both nodes and cleared of entries older than 2026-09-30."
     checked={!!cl['p0']} onChange={() => toggleCl('p0')} />
 </Phase>
 
@@ -190,7 +212,7 @@ function Content() {
   </p>
 
   <InfoBox type="info">
-    <strong>In-place upgrade:</strong> Boot from the Server 2019 ISO, select “Upgrade”, and keep files and apps.
+    <strong>In-place upgrade:</strong> Boot from the Server 2019 ISO, select "Upgrade", and keep files and apps.
     Microsoft supports this path for cluster nodes.
     {' '}<a href="https://learn.microsoft.com/en-us/windows-server/failover-clustering/cluster-operating-system-rolling-upgrade" target="_blank" rel="noopener">[MS Learn: Rolling Upgrade]</a>
   </InfoBox>
@@ -231,7 +253,7 @@ function Content() {
   <Cmd badge="action" title="Cluster validation" valid={vc}
     cmd={`# List available tests\nTest-Cluster -Cluster ${pq(s.cluster)} -List\n\n# Run validation — see note on storage tests below\nTest-Cluster -Cluster ${pq(s.cluster)}`}>
     <p>Microsoft requires passing validation for supported configurations.
-      <strong> Storage tests may take disks offline</strong> — if production CSVs are in use, consult StarWind’s
+      <strong> Storage tests may take disks offline</strong> — if production CSVs are in use, consult StarWind's
       guidance on which tests to include/exclude. StarWind recommends keeping at least one empty LUN for validation.
       {' '}<a href="https://learn.microsoft.com/en-us/troubleshoot/windows-server/high-availability/validate-hardware-failover-cluster" target="_blank" rel="noopener">[MS Learn: Validation]</a>
       {' '}<a href="https://www.starwindsoftware.com/resource-library/creating-a-windows-server-2012-r2-failover-cluster-using-starwind-virtual-san/" target="_blank" rel="noopener">[StarWind: Validation]</a></p>
@@ -291,7 +313,7 @@ function Content() {
 
   <Cmd badge="action" title={`Backup ${s.node1} configuration`} valid={vp && v1}
     cmd={`$bp = ${pq(s.backupPath)}\nipconfig /all > (Join-Path $bp ('ipconfig_' + ${pq(s.node1)} + '_pre-upgrade.txt'))\nCopy-Item -Path 'C:\Program Files\StarWind Software\StarWind\StarWind.cfg' \`\n    -Destination (Join-Path $bp ('StarWind_' + ${pq(s.node1)} + '.cfg.bak'))\nCopy-Item -Path 'C:\Program Files\StarWind Software\StarWind\headers' \`\n    -Destination (Join-Path $bp ('starwind-headers-' + ${pq(s.node1)})) -Recurse`}>
-    <p>Symmetric backup of {s.node1}’s configuration before its upgrade.</p>
+    <p>Symmetric backup of {s.node1}'s configuration before its upgrade.</p>
   </Cmd>
 
   <Gate id="p3" label={`${s.node1} evicted. ${s.node2} running all workloads. Witness online.`}
@@ -438,36 +460,37 @@ function Content() {
 <Phase id="changes" num="Δ" title="What Changed from the Draft and Why">
   <div className="space-y-3 text-sm leading-relaxed text-muted-foreground [&_strong]:text-foreground [&_code]:text-foreground [&_code]:bg-muted [&_code]:px-1 [&_code]:rounded">
     <ol className="list-decimal list-inside space-y-3">
-      <li><strong>Snapshots Cache deletion removed.</strong> The draft included <code>Remove-Item -Recurse -Force</code> on
-        <code>C:\ProgramData\Microsoft\Windows\Hyper-V\Snapshots Cache</code>. This folder has no documented safe-delete semantics;
-        Hyper-V checkpoints use AVHDX differencing disks and manual deletion can corrupt VM disk chains.
-        Replaced with inspection-first approach: <code>Get-VMSnapshot</code>, investigate, remove checkpoints only via supported tools.</li>
+      <li><strong>Snapshots Cache deletion reinstated, date-bounded and guarded.</strong> The draft ran an unbounded
+        <code>Remove-Item -Recurse -Force</code> over <code>C:\ProgramData\Microsoft\Windows\Hyper-V\Snapshots Cache</code>.
+        Pre-flight now measures the folder on both nodes, requires three zero-count pre-checks (no checkpoints, no storage
+        jobs, no VM disk referencing the folder), then clears only entries last written before <strong>2026-09-30</strong>.
+        Newer entries and the folder itself are preserved.</li>
       <li><strong><code>Clear-ClusterNode -Force</code> made conditional.</strong> The draft used it as a default step.
         It removes residual cluster config and is only needed if <code>Add-ClusterNode</code> fails due to stale state.
         Now presented as a conditional step with explicit pre-check.</li>
       <li><strong>Processor compatibility made environment-dependent.</strong> The draft mandated shutting down VMs and enabling
         CPU compatibility for Phase 3. Live migration between 2016 and 2019 is supported in mixed mode;
         compatibility mode is only needed if CPU generations differ between nodes. Now optional with explanation.</li>
-      <li><strong>“Uncheck storage” removed from cluster validation.</strong> The draft blanket-excluded storage tests.
+      <li><strong>"Uncheck storage" removed from cluster validation.</strong> The draft blanket-excluded storage tests.
         Microsoft requires full validation for support; storage tests may disrupt production CSVs.
-        Now presents the trade-off with StarWind’s empty-LUN recommendation and links to vendor guidance.</li>
+        Now presents the trade-off with StarWind's empty-LUN recommendation and links to vendor guidance.</li>
       <li><strong>Domain Admin removed as default requirement.</strong> The draft called for Domain Admin for <code>Clear-ClusterNode</code>.
         Cluster operations typically require cluster admin + local admin; AD permissions can be scoped to the CNO/VCO.
         Now describes three separate permission scopes with references.</li>
       <li><strong>Mixed-OS RPC claim corrected.</strong> The draft asserted that RPC blocks are avoided only when both
-        nodes are on 2019. Microsoft’s actual guidance: manage the cluster from the <strong>newer-OS node</strong> during mixed mode;
+        nodes are on 2019. Microsoft's actual guidance: manage the cluster from the <strong>newer-OS node</strong> during mixed mode;
         older tools may not correctly manage newer nodes.</li>
       <li><strong>Backup path flagged as environment-dependent.</strong> <code>S:\</code> may be a StarWind-replicated volume;
         backing up to a volume affected by the upgrade defeats the purpose. Now warns the operator to verify.</li>
       <li><strong>StarWind service names not hardcoded.</strong> The draft assumed specific service names.
         Now uses <code>Get-Service</code> discovery pattern, as actual names vary by installation.</li>
       <li><strong>VM config version 8.0 not presented as a Veeam guarantee.</strong> The draft stated keeping 8.0 ensures
-        Veeam compatibility. Veeam’s replication rules also depend on target host version and config version matching.
+        Veeam compatibility. Veeam's replication rules also depend on target host version and config version matching.
         Now instructs operator to verify with their specific Veeam version.</li>
-      <li><strong><code>Update-VMVersion</code> blocked with explanation.</strong> Now appears only in a “Do NOT run” block
+      <li><strong><code>Update-VMVersion</code> blocked with explanation.</strong> Now appears only in a "Do NOT run" block
         with no copy button, with explanation of why and what to verify before ever considering it.</li>
       <li><strong>Eviction clarified.</strong> Microsoft allows both in-place upgrade without eviction and eviction + re-add.
-        StarWind’s rolling-upgrade documentation describes eviction. Now presents both options and defers to change policy.</li>
+        StarWind's rolling-upgrade documentation describes eviction. Now presents both options and defers to change policy.</li>
       <li><strong><code>Update-ClusterFunctionalLevel</code> gated.</strong> Now behind a mandatory checkbox with <code>-WhatIf</code>
         preview step. The command only appears after the operator confirms they are ready to commit.</li>
     </ol>

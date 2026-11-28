@@ -18,7 +18,7 @@ You enter your own values (node hostnames, cluster name, sync interface alias, b
 
 Known limitations of the page:
 - The default cluster name `Cluster_Name` is intentionally rejected (underscore, placeholder). Commands stay hidden until you enter your real cluster name.
-- The **Cleanup cutoff date** field is validated and saved, but no rendered content uses it any more: the draft's date-based `Snapshots Cache` deletion was replaced with inspection-first checkpoint guidance.
+- The **Cleanup cutoff date** field is validated and saved, but no rendered content uses it: the `Snapshots Cache` clear step uses a fixed 2026-09-30 cutoff instead.
 
 ## Repository layout
 
