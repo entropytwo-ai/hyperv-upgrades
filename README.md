@@ -12,7 +12,7 @@ You enter your own values (node hostnames, cluster name, sync interface alias, b
 |---|---|
 | Page builds (`npm run build`, TypeScript check) | Verified on the publishing machine with the pinned versions in `package.json` |
 | Static `out/` served by a plain static server renders and substitutes custom values (no leftover defaults, apostrophes escaped as `''` in single-quoted PowerShell strings) | Verified on the publishing machine |
-| Deployment to `entropytwo-web` | **Not done** - the LAN host was not reachable from the publishing environment. See `CLI_HANDOFF.md`. |
+| Deployment to `entropytwo-web` | **Done** - built and served at `http://entropytwo-web/hyperv-guide/` on port 80, under the existing nginx site. See [Hosting](#hosting) below. |
 | The Hyper-V / StarWind / Veeam procedure itself | **Not executed or lab-tested** by the author. Treat it as reviewed draft guidance. |
 | Citations | Links to Microsoft Learn, StarWind and Veeam docs are embedded in the page and listed in `SOURCES.md`; re-check them against your product versions. |
 
@@ -52,3 +52,23 @@ python3 -m http.server 8080 --directory out   # local preview at http://localhos
 ```
 
 The built static site (`out/`) is **not committed** (it contains binary font files); build it locally with `npm run build`. See `DEPLOY.md` for hosting on a LAN web server.
+
+## Hosting
+
+The guide is served from the **existing site on port 80**, under a sub-path, rather than on a port of its own:
+
+```
+http://entropytwo-web/hyperv-guide/
+```
+
+This is deliberate. An earlier deployment used a dedicated `listen 8080` server block, which meant every new project card also needed a matching entry in the front-end proxy (Caddy). Serving under a sub-path of the site that already terminates port 80/443 means **adding a card needs no proxy or nginx change at all** — only a new folder and a new card.
+
+The build must carry the same base path, or its `/_next/static` assets will 404:
+
+```bash
+NEXT_BASE_PATH=/hyperv-guide npm run build
+```
+
+`next.config.mjs` reads `NEXT_BASE_PATH` into `basePath`, so every asset URL is emitted already prefixed with `/hyperv-guide`. The nginx side then only needs `root /var/www` plus a `location /hyperv-guide/` block — see `DEPLOY.md`.
+
+Note that `python3 -m http.server 8080` above is only a throwaway local preview; it is unrelated to how the site is hosted.
